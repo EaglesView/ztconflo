@@ -162,7 +162,7 @@ def test_draft_entry_freezes_boot_fields(pm):
         ("fastboot", 4096, True, "userdata")
     assert b["kernel_offset"] == "0x00008000" and b["dtb"] == "qcom/sdm845-oneplus-enchilada"
     assert "bootimg_header_version" in b["defaulted"]
-    assert e["userspace"]["daemons"] == ["rmtfs", "pd-mapper", "tqftpserv"]
+    assert e["userspace"] == {"daemons": ["rmtfs", "tqftpserv"], "build": ["rmtfs", "tqftpserv"]}
 
 
 def test_heimdall_draft_names_partitions(pm):

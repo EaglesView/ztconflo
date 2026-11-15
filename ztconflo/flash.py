@@ -134,6 +134,12 @@ def script(entry: dict) -> str:
             out += LK2ND.replace("{rootfs}", boot.get("rootfs_target", "userdata"))
             pairs = [(i, p) for i, p in pairs if i != "boot.img"]
         for image, part in pairs:
+            if image == "rootfs.img":
+                # The image is smaller than the partition, so a previous
+                # install's tail survives the flash: postmarketOS's nested GPT
+                # has its backup header there, and once something restored the
+                # primary from it, it landed on our ext4's group descriptors.
+                out += f"fastboot erase {shlex.quote(part)}\n"
             out += f"fastboot flash {shlex.quote(part)} {shlex.quote(image)}\n"
         out += "fastboot reboot\n"
     else:

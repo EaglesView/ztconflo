@@ -6,7 +6,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import Exit, contract, flash, gsi, ial, images, pmos, rootfs
+from . import Exit, contract, flash, gsi, ial, images, pmos, rootfs, sources
 from .config import PMAPORTS_URL, Settings
 from .registry import Entry, Registry
 from .resolve import Resolution, draft_entry, entry_warnings
@@ -70,6 +70,18 @@ def fetch_kernel(run: Runner, entry: Entry, settings: Settings, tree: Path, step
                 "lk2nd": tree.parent / "lk2nd/boot/lk2nd.img" if boot_pkg else None}
     for pkg in pkgs:
         pmos.unpack_apk(_apk(work, pkg), tree)
+    # Some postmarketOS kernel packages omit /boot/config-*. The pinned
+    # pmaports source still has the config used to build that package; make it
+    # available to the GSI contract check instead of treating every option as
+    # unknown (which can wrongly advertise binderfs/Waydroid).
+    if not contract.find_config(tree):
+        source_configs = sorted(settings.pmaports.glob(
+            f"device/*/{src['kernel_pkg']}/config-*.aarch64"))
+        if len(source_configs) == 1:
+            dest = tree / "boot/config-pmaports"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(source_configs[0], dest)
+            run.log(f"    kernel config from pmaports: {source_configs[0]}")
     lk2nd_img = None
     if boot_pkg:
         # kept out of the kernel tree, which is copied into the root
@@ -170,9 +182,12 @@ def build(res: Resolution, settings: Settings, registry: Registry, run: Runner) 
     run.step("3b. ztMETRO, the SDK and the system apps, from source")
     rootfs.ztmetro_from_source(run, root, settings.ztos_src, settings.jobs)
     rootfs.overlay(run, root, settings.ztos_src, entry.folder / "overlay" if entry.folder else None)
+    with rootfs.mounted(run, root):
+        sources.build(run, root, entry.get("userspace", {}).get("build", []))
+        rootfs.release_initramfs_gadget(run, root)
 
-    run.step("4. configure")
-    rootfs.configure(run, root, entry, Path.home() / ".ssh/id_ed25519.pub")
+        run.step("4. configure")
+        rootfs.configure(run, root, entry, Path.home() / ".ssh/id_ed25519.pub")
 
     run.step("5. initramfs (postmarketOS's, reused unchanged)")
     _images(run, entry, art, root, out, settings, start, digest)
@@ -192,6 +207,9 @@ def _images(run: Runner, entry: Entry, art: dict, root: Path, out: Path, setting
         rootfs_img = images.extlinux_disk(run, entry["boot"], art, root_img, out.parent, out / "rootfs.img")
     else:
         rootfs_img = images.rootfs_image(run, root, out / "rootfs.img")
+    # the boot fields as built: a bare root needs the initramfs told to look
+    # for /boot inside it, as no pmOS_boot partition exists
+    boot = entry["boot"] if on_lk2nd else images.with_stowaway(entry["boot"])
     if entry["boot"]["flash_method"] == "fastboot" or entry["boot"].get("sparse"):
         images.sparse(run, rootfs_img)
 
@@ -200,7 +218,7 @@ def _images(run: Runner, entry: Entry, art: dict, root: Path, out: Path, setting
         run.log("    none: lk2nd boots the kernel from the boot partition in rootfs.img")
         run.run(["rm", "-f", out / "boot.img"])
     else:
-        images.boot_image(run, entry["boot"], art["kernel"], art["initramfs"], art["dtb"], out / "boot.img")
+        images.boot_image(run, boot, art["kernel"], art["initramfs"], art["dtb"], out / "boot.img")
     if entry["boot"]["flash_method"] == "heimdall-isorec" and not run.dry_run:
         shutil.copy(art["kernel"], out / "kernel")
         shutil.copy(art["initramfs"], out / "initramfs")
@@ -216,7 +234,7 @@ def _images(run: Runner, entry: Entry, art: dict, root: Path, out: Path, setting
             "codename": codename, "status": entry.status, "origin": entry.origin,
             "built": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "seconds": round(time.time() - start),
             "source": entry.get("source", {}), "kernel": {**entry["kernel"], "artifacts_sha256": digest},
-            "boot": entry["boot"], "ztos_src_commit": _git_head(settings.ztos_src),
+            "boot": boot, "ztos_src_commit": _git_head(settings.ztos_src),
             "images": {name: images.hash_tree([out / name]) for name in ("boot.img", "rootfs.img")
                        if (out / name).is_file()},
             **(extra or {}),
@@ -289,7 +307,10 @@ def build_gsi(res: Resolution, settings: Settings, registry: Registry, run: Runn
             + (" (verified)" if g.verified else ""))
     run.run(["rm", "-rf", root], root=True)
     run.run(["mkdir", "-p", root], root=True)
-    run.run(["tar", "--numeric-owner", "-xpf", g.path, "-C", root], root=True)
+    # The GSI is packed by bsdtar; GNU tar cannot interpret libarchive's
+    # SELinux xattr header and otherwise prints one warning per file. It has
+    # always ignored that metadata, so silence only that warning class.
+    run.run(["tar", "--warning=no-unknown-keyword", "--numeric-owner", "-xpf", g.path, "-C", root], root=True)
 
     if entry.origin == "pmos":
         art = fetch_kernel(run, entry, settings, tree, step="2. kernel side")
@@ -341,13 +362,17 @@ def build_gsi(res: Resolution, settings: Settings, registry: Registry, run: Runn
     else:
         run.log(f"    no ringtones at {sounds}/phone: the phone will have only keyboard sounds")
     extra_pkgs = rootfs.packages_txt(entry.folder)
-    if extra_pkgs:
-        # what the GSI does not carry and the phone needs (the J5: BlueZ);
-        # no download sandbox, which wants Landlock from the kernel running pacman
-        run.run(["arch-chroot", root, "pacman", "-S", "--needed", "--noconfirm", "--disable-sandbox",
-                 *extra_pkgs], root=True)
-    rootfs.configure(run, root, entry, Path.home() / ".ssh/id_ed25519.pub")
-    ial_check(run, root)
+    with rootfs.mounted(run, root):
+        if extra_pkgs:
+            # what the GSI does not carry and the phone needs (the J5: BlueZ);
+            # no download sandbox, which wants Landlock from the kernel running pacman
+            run.run(["arch-chroot", root, "pacman", "-S", "--needed", "--noconfirm", "--disable-sandbox",
+                     *extra_pkgs], root=True)
+        sources.build(run, root, entry.get("userspace", {}).get("build", []))
+        if entry.origin == "pmos":
+            rootfs.release_initramfs_gadget(run, root)
+        rootfs.configure(run, root, entry, Path.home() / ".ssh/id_ed25519.pub")
+        ial_check(run, root)
 
     _images(run, entry, art, root, out, settings, start, digest, {
         "gsi": g.record(), "contract": result.to_dict(), "manifest": m, "device_layer": layer,

@@ -59,6 +59,8 @@ def test_status_only_moves_forward():
 def test_fastboot_script():
     s = script(entry())
     assert "fastboot flash boot boot.img" in s and "fastboot flash userdata rootfs.img" in s
+    assert "fastboot erase userdata\nfastboot flash userdata rootfs.img" in s
+    assert "erase boot" not in s
     assert s.startswith("#!/bin/sh")
 
 
@@ -82,3 +84,12 @@ def test_flash_needs_the_codename_typed(tmp_path, capsys):
     assert ran == [] and "Not flashed" in capsys.readouterr().out
     flash(tmp_path, entry(), ask=lambda _: "vendor-phone", run=lambda *a, **k: ran.append(a))
     assert len(ran) == 1
+
+
+def test_bare_root_boot_gets_stowaway_once():
+    from ztconflo.images import with_stowaway
+    boot = {"cmdline": "console=ttyMSM0,115200"}
+    assert with_stowaway(boot)["cmdline"] == "console=ttyMSM0,115200 pmos.stowaway"
+    assert boot["cmdline"] == "console=ttyMSM0,115200"
+    assert with_stowaway(with_stowaway(boot)) == with_stowaway(boot)
+    assert with_stowaway({})["cmdline"] == "pmos.stowaway"

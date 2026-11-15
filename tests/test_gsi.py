@@ -321,7 +321,9 @@ def test_gsi_dry_run_plans_every_step_and_writes_nothing(tmp_path):
     assert any("ztos-ial check --root /" in c for c in flat)
     assert any("mkbootimg" in c for c in flat)
     assert "kernel config not found" in log and '[ial.Display1]' in log
-    assert "enable rmtfs.service pd-mapper.service tqftpserv.service" in log
+    assert "enable rmtfs.service tqftpserv.service" in log
+    assert "built from source: qrtr v1.2, rmtfs v1.3, tqftpserv v1.3" in log
+    assert "10-release-initramfs-gadget.conf" in log
     for written in ("registry", "out", "cache", "work"):
         assert not (tmp_path / written).exists(), written
 

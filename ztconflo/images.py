@@ -86,6 +86,21 @@ def dtb_bytes(boot: dict, dtb: Path) -> bytes:
         return copy.read_bytes()
 
 
+STOWAWAY = "pmos.stowaway"
+
+
+def with_stowaway(boot: dict) -> dict:
+    """[boot] with pmos.stowaway on the cmdline. rootfs_image writes one bare
+    ext4, with no pmOS_boot partition beside it; the root's fstab is empty, so
+    the reused initramfs (stage 2) waits for pmOS_boot forever. With this
+    argument it takes the root's own /boot instead (find_boot_partition), and
+    it still finds the root by its pmOS_root label."""
+    args = boot.get("cmdline", "").split()
+    if STOWAWAY in args:
+        return boot
+    return {**boot, "cmdline": " ".join([*args, STOWAWAY])}
+
+
 def boot_image(run: Runner, boot: dict, kernel: Path, initramfs: Path, dtb: Path | None, out: Path) -> Path:
     """mkbootimg with every [boot] field. With append_dtb the dtb is glued
     onto the kernel, as these bootloaders expect."""
