@@ -12,16 +12,16 @@ from .runner import Runner
 MANIFEST = "vendor/ztos/manifest.toml"
 
 # ztOSIAL version 1 as the GSI's generic backends serve it: (interface,
-# required, the generic backend's parameters). "auto" lets the backend find
-# the first device of its class.
+# required, the generic backend's parameters). Omitted node/device fields let
+# the backend find the first device of its class.
 INTERFACES = [
     ("Device1", True, {}),
     ("Power1", True, {}),
     ("Perf1", True, {}),
-    ("Display1", True, {"node": "auto", "curve": "linear"}),
+    ("Display1", True, {"curve": "linear"}),
     ("Sleep1", True, {"method": "s2idle"}),
     ("Sensors1", False, {}),
-    ("Haptics1", False, {"device": "auto"}),
+    ("Haptics1", False, {}),
     ("Lights1", False, {}),
     ("Modem1", False, {}),
 ]

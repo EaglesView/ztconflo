@@ -4,7 +4,9 @@ firmware, ztMETRO built from the ztOSMobile sources, then configuration.
 
 Runs on an x86_64 Arch host; aarch64 programs in the new root run through
 qemu-user (binfmt), so `arch-chroot` works as on the phone."""
+import os
 import tarfile
+from contextlib import contextmanager
 import urllib.request
 from pathlib import Path
 
@@ -105,6 +107,21 @@ def kernel_side(run: Runner, root: Path, kernel_tree: Path) -> None:
                 run.run(["cp", "-a", f"{src}/.", root / "usr" / sub], root=True)
 
 
+@contextmanager
+def mounted(run: Runner, root: Path):
+    """The root bind-mounted on itself while the block runs. pacman checks free
+    space per mount point; in a plain directory it finds none for its cache,
+    and every install stops with "not enough free disk space"."""
+    already = not run.dry_run and os.path.ismount(root)
+    if not already:
+        run.run(["mount", "--bind", root, root], root=True)
+    try:
+        yield
+    finally:
+        if not already:
+            run.run(["umount", root], root=True, check=False)
+
+
 def chroot(run: Runner, root: Path, script: str) -> None:
     run.run(["arch-chroot", root, "/bin/bash", "-euc", script], root=True)
 
@@ -141,6 +158,40 @@ def overlay(run: Runner, root: Path, src: Path, device_overlay: Path | None) -> 
         run.run(["cp", "-a", "--no-preserve=ownership", f"{device_overlay}/.", root], root=True)
 
 
+RELEASE_GADGET = "usr/local/sbin/ztconflo-release-initramfs-gadget"
+RELEASE_GADGET_SH = """#!/bin/sh
+# The reused postmarketOS initramfs makes its own USB gadget (g1) and leaves it
+# bound to the phone's only UDC after switch_root. zboot-usb-gadget then cannot
+# bind, says nothing, and usb0 stays the initramfs's: no DHCP for the host.
+# Unbind and remove every gadget that is not zboot's.
+for g in /sys/kernel/config/usb_gadget/*/; do
+	[ -d "$g" ] || continue
+	g=${g%/}
+	[ "${g##*/}" = zboot ] && continue
+	echo "releasing USB gadget ${g##*/} (left by the initramfs)"
+	echo "" > "$g/UDC" 2>/dev/null || true
+	find "$g/configs" -mindepth 2 -maxdepth 2 -type l -delete 2>/dev/null || true
+	rmdir "$g"/configs/*/strings/* "$g"/configs/* "$g"/functions/* "$g"/strings/* "$g" 2>/dev/null || true
+done
+exit 0
+"""
+RELEASE_GADGET_DROPIN = "etc/systemd/system/zboot-usb-gadget.service.d/10-release-initramfs-gadget.conf"
+
+
+def release_initramfs_gadget(run: Runner, root: Path) -> None:
+    """Before zboot-usb-gadget binds, free the UDC from the initramfs's gadget."""
+    if run.dry_run:
+        run.log(f"    (would write /{RELEASE_GADGET} and /{RELEASE_GADGET_DROPIN})")
+        return
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        sh, conf = Path(tmp) / "sh", Path(tmp) / "conf"
+        sh.write_text(RELEASE_GADGET_SH)
+        conf.write_text("[Service]\nExecStartPre=/" + RELEASE_GADGET + "\n")
+        run.run(["install", "-D", "-m", "755", sh, root / RELEASE_GADGET], root=True)
+        run.run(["install", "-D", "-m", "644", conf, root / RELEASE_GADGET_DROPIN], root=True)
+
+
 def configure(run: Runner, root: Path, entry: dict, ssh_key: Path | None) -> None:
     codename = entry["device"]["codename"]
     zt = entry.get("ztmetro", {})
@@ -151,6 +202,12 @@ def configure(run: Runner, root: Path, entry: dict, ssh_key: Path | None) -> Non
 echo ztos-{codename} > /etc/hostname
 pacman-key --init >/dev/null 2>&1 && pacman-key --populate archlinuxarm >/dev/null 2>&1 || true
 id {DEFAULT_USER} >/dev/null 2>&1 || useradd -m -G wheel,video,input,audio -s /bin/bash {DEFAULT_USER}
+# The GSI already has the user, so useradd above does not run: add the groups
+# anyway. input is what ztMETRO needs to open the haptics (force feedback)
+# device, which is root:input 0660.
+for g in wheel video input audio; do
+	getent group "$g" >/dev/null && usermod -aG "$g" {DEFAULT_USER}
+done
 echo '{DEFAULT_USER}:{DEFAULT_USER}' | chpasswd
 # ztOS (BETA-1 on) learns its user from /etc/ztos/user.conf; ztos-user-dropins
 # then writes what cannot read it (greetd, sudoers, the user manager's limits)
@@ -164,6 +221,9 @@ printf '{config}' > /etc/ztmetro/config
 # a leftover ZTMETRO_SCALE would pin it
 [ -f /etc/ztos/session.env ] && sed -i '/ZTMETRO_SCALE/d' /etc/ztos/session.env
 systemctl enable greetd NetworkManager sshd systemd-networkd >/dev/null
+# NetworkManager owns Wi-Fi (ztMETRO's Settings drives it with nmcli);
+# networkd keeps usb0. The S9's wl* rule would run a second DHCP client.
+rm -f /etc/systemd/network/20-wlan.network
 # modules the device overlay brought (extra/, updates/) load by their aliases
 for k in /usr/lib/modules/*/; do depmod -a "$(basename "$k")"; done
 systemctl enable ModemManager >/dev/null 2>&1 || echo "note: no unit ModemManager in this root"

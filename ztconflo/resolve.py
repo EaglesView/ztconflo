@@ -255,7 +255,7 @@ def draft_entry(dev: PmDevice, verdict: Verdict, pmaports_commit: str, kernel_ve
         "kernel": {"mainline": True, "version": kernel_version, "artifacts_sha256": "",
                    "soc": verdict.soc, "gpu_driver": verdict.driver or ""},
         "boot": boot,
-        "userspace": {"daemons": default_daemons(verdict.soc)},
+        "userspace": default_userspace(verdict.soc),
         "ztmetro": {"scale": round(int(info.get("screen_width", "1080") or 1080) / 432, 2),
                     "vibrator": "auto", "rotation": 0},
         "verified": {"date": "", "by": "", "checklist": {}},
@@ -263,7 +263,19 @@ def draft_entry(dev: PmDevice, verdict: Verdict, pmaports_commit: str, kernel_ve
 
 
 def default_daemons(soc: str) -> list[str]:
-    """Qualcomm phones need their remote-processor helpers to reach Wi-Fi and the modem."""
+    """Qualcomm phones need their remote-processor helpers to reach Wi-Fi and
+    the modem. Not pd-mapper: mainline has it in the kernel (qcom_pd_mapper),
+    and a second one in userspace would fight it."""
     if gpu_driver(soc)[1] == "freedreno":
-        return ["rmtfs", "pd-mapper", "tqftpserv"]
+        return ["rmtfs", "tqftpserv"]
     return []
+
+
+def default_userspace(soc: str) -> dict:
+    """[userspace] for a new entry: the daemons, and the ones Arch Linux ARM
+    does not package, to build from source (sources.RECIPES)."""
+    daemons = default_daemons(soc)
+    out: dict = {"daemons": daemons}
+    if daemons:
+        out["build"] = ["rmtfs", "tqftpserv"]
+    return out
