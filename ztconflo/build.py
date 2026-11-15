@@ -235,6 +235,7 @@ def _images(run: Runner, entry: Entry, art: dict, root: Path, out: Path, setting
             "built": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "seconds": round(time.time() - start),
             "source": entry.get("source", {}), "kernel": {**entry["kernel"], "artifacts_sha256": digest},
             "boot": boot, "ztos_src_commit": _git_head(settings.ztos_src),
+            "shell": "source" if settings.shell_from_source else "gsi",
             "images": {name: images.hash_tree([out / name]) for name in ("boot.img", "rootfs.img")
                        if (out / name).is_file()},
             **(extra or {}),
@@ -369,6 +370,11 @@ def build_gsi(res: Resolution, settings: Settings, registry: Registry, run: Runn
             run.run(["arch-chroot", root, "pacman", "-S", "--needed", "--noconfirm", "--disable-sandbox",
                      *extra_pkgs], root=True)
         sources.build(run, root, entry.get("userspace", {}).get("build", []))
+        if settings.shell_from_source:
+            # the shell under test, over the GSI's: same step as the pre-GSI
+            # pipeline (make install in the root, under qemu)
+            run.log(f"    ztMETRO from {settings.ztos_src}, in place of the GSI's")
+            rootfs.ztmetro_from_source(run, root, settings.ztos_src, settings.jobs)
         if entry.origin == "pmos":
             rootfs.release_initramfs_gadget(run, root)
         rootfs.configure(run, root, entry, Path.home() / ".ssh/id_ed25519.pub")

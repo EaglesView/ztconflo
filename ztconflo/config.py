@@ -26,6 +26,9 @@ class Settings:
     gsi_cache: Path = CACHE / "gsi"
     device_layer: Path | None = None       # a native phone's device layer as a tarball
     ztos_repo: str = os.environ.get("ZTCONFLO_ZTOS_REPO", "")   # the ztOS pacman repository, when there is one
+    # the GSI pipeline: ztMETRO, its apps and the SDK built from ztos_src into
+    # the root, in place of the GSI's own (what a shell change is tested with)
+    shell_from_source: bool = False
 
     @property
     def pmbootstrap_work(self) -> Path:

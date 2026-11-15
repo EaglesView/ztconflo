@@ -26,6 +26,8 @@ def _settings(args) -> Settings:
         s.ztos_src = Path(args.ztos_src).expanduser()
     if getattr(args, "out", None):
         s.out = Path(args.out).expanduser()
+    if getattr(args, "shell_from_source", False):
+        s.shell_from_source = True
     if getattr(args, "gsi", None):
         s.gsi = args.gsi
     if getattr(args, "device_layer", None):
@@ -273,6 +275,9 @@ def parser() -> argparse.ArgumentParser:
     b = add("build", cmd_build, "build boot.img and rootfs.img into out/<codename>/", gsi=True)
     b.add_argument("--ztos-src", help="the ztOSMobile checkout ztMETRO is built from")
     b.add_argument("--out", help="where out/<codename>/ goes (default: ./out)")
+    b.add_argument("--shell-from-source", action="store_true",
+                   help="with --gsi: build ztMETRO and its apps from --ztos-src into the root, "
+                        "instead of the GSI's own")
     f = add("flash", cmd_flash, "show the target partitions, confirm, run flash.sh")
     f.add_argument("--out", help="where out/<codename>/ is (default: ./out)")
     pr = add("promote", cmd_promote, "run the hardware checklist on a connected phone")

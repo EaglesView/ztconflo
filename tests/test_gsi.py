@@ -404,3 +404,28 @@ def test_lookup_prints_the_contract_from_an_earlier_build(tmp_path, capsys, monk
     assert main(["--registry", str(tmp_path / "reg"), "--pmaports", str(PMAPORTS), "lookup", "oneplus-enchilada"]) == 0
     out = capsys.readouterr().out
     assert "contract: met, with gaps" in out and "Waydroid hidden" in out
+
+
+def test_gsi_shell_from_source_builds_ztmetro_in_the_root(tmp_path):
+    src = make_gsi(tmp_path / "dl")
+    reg = Registry(tmp_path / "registry")
+    s = Settings(registry=reg.root, pmaports=PMAPORTS, out=tmp_path / "out", work=tmp_path / "work",
+                 dry_run=True, gsi=str(src), gsi_cache=tmp_path / "cache", shell_from_source=True,
+                 ztos_src=tmp_path / "ztos")
+    said = []
+    run = Runner(dry_run=True, log=said.append)
+    build(resolve("oneplus-enchilada", reg, Pmaports(PMAPORTS)), s, reg, run)
+    flat = [" ".join(c) for c in run.commands]
+    assert any("rsync" in c and str(tmp_path / "ztos" / "ztmetro") in c for c in flat)
+    assert any("make install" in c for c in flat)
+    assert "in place of the GSI's" in "\n".join(said)
+
+
+def test_gsi_keeps_its_own_shell_by_default(tmp_path):
+    src = make_gsi(tmp_path / "dl")
+    reg = Registry(tmp_path / "registry")
+    s = Settings(registry=reg.root, pmaports=PMAPORTS, out=tmp_path / "out", work=tmp_path / "work",
+                 dry_run=True, gsi=str(src), gsi_cache=tmp_path / "cache")
+    run = Runner(dry_run=True, log=lambda _: None)
+    build(resolve("oneplus-enchilada", reg, Pmaports(PMAPORTS)), s, reg, run)
+    assert not any("make install" in " ".join(c) for c in run.commands)
