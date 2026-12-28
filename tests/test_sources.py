@@ -60,6 +60,17 @@ def test_bootmac_is_pinned_and_needs_nothing_else():
     assert r.tag == "v0.7.1" and r.after == () and "-Dsystemd_units=true" in r.script
 
 
+def test_sensor_files_reach_the_root_when_the_phone_has_them(tmp_path):
+    from ztconflo import rootfs
+    root = tmp_path / "root"
+    for phone, has in (("with", True), ("without", False)):
+        tree = tmp_path / phone
+        (tree / "usr/share/qcom" if has else tree).mkdir(parents=True)
+        run = Runner(dry_run=True, log=lambda _: None)
+        rootfs.kernel_side(run, root, tree)
+        assert any(f"{root}/usr/share/qcom" in " ".join(map(str, c)) for c in run.commands) == has
+
+
 def test_existing_user_still_gets_the_device_groups(tmp_path):
     from ztconflo import rootfs
     run = Runner(dry_run=True, log=lambda _: None)

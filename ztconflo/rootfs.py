@@ -99,12 +99,19 @@ def pacstrap(run: Runner, root: Path, conf: Path, extra: list[str], jobs: int) -
 
 def kernel_side(run: Runner, root: Path, kernel_tree: Path) -> None:
     """/lib/modules and /lib/firmware from the unpacked postmarketOS packages,
-    which put them under /lib or, lately, /usr/lib."""
+    which put them under /lib or, lately, /usr/lib; and /usr/share/qcom, the
+    files a Qualcomm sensor DSP asks for (hexagonrpcd serves them), when the
+    phone's firmware package has any."""
     for sub in ("lib/modules", "lib/firmware"):
         for src in (kernel_tree / sub, kernel_tree / "usr" / sub):
             if run.dry_run or src.is_dir():
                 run.run(["mkdir", "-p", root / "usr" / sub], root=True)
                 run.run(["cp", "-a", f"{src}/.", root / "usr" / sub], root=True)
+    dsp = "usr/share/qcom"
+    if (kernel_tree / dsp).is_dir():
+        run.run(["mkdir", "-p", root / dsp], root=True)
+        # the tree was unpacked as the building user; in the root it is root's
+        run.run(["cp", "-a", "--no-preserve=ownership", f"{kernel_tree / dsp}/.", root / dsp], root=True)
 
 
 @contextmanager

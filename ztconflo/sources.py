@@ -58,6 +58,12 @@ RECIPES = {
     "bootmac": Recipe("https://gitlab.postmarketos.org/postmarketOS/bootmac.git", "v0.7.1",
                       "ed8acacbb3ea7dbb2c4e0afdc1b0203816a5856d",
                       MESON.format(opts="-Dsystemd_units=true"), meson=True),
+    # hexagonrpcd serves the sensor DSP its configuration (/usr/share/qcom)
+    # over FastRPC: until it runs, the DSP offers no sensors. It installs no
+    # unit, as its arguments differ per phone: the entry's overlay brings one.
+    "hexagonrpc": Recipe("https://github.com/linux-msm/hexagonrpc.git", "v0.4.0",
+                         "23a69640bf10dc498226c602c5b5db11d8cb3d8e",
+                         MESON.format(opts=""), meson=True),
 }
 
 
