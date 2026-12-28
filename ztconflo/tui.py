@@ -383,11 +383,12 @@ class Phone(Screen):
 
     @on(Button.Pressed, "#flash")
     def _flash(self) -> None:
-        from .flash import targets
+        from .flash import erased, targets
         e = Registry(self.app.settings.registry).find(self.codename)
         if e is None:
             return
-        lines = "\n".join(f"  {part:<16} ← {img}" for img, part in targets(e["boot"]))
+        lines = "\n".join([f"  {part:<16} erased" for part in erased(e["boot"])]
+                          + [f"  {part:<16} ← {img}" for img, part in targets(e["boot"])])
         warn = "".join(f"⚠ {w}\n\n" for w in entry_warnings(e))
         text = (f"{warn}Flash {e['device']['name']} with {e['boot']['flash_method']}?\n\n{lines}\n\n"
                 f"This erases everything on those partitions, including all data on "

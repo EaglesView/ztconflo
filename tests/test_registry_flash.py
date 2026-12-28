@@ -64,6 +64,38 @@ def test_fastboot_script():
     assert s.startswith("#!/bin/sh")
 
 
+def test_fastboot_erases_what_the_entry_names_before_writing():
+    s = script(entry(erase=["dtbo"]))
+    assert s.index("fastboot erase dtbo\n") < s.index("fastboot flash boot boot.img")
+    assert "Overwrites: dtbo (erased), boot, userdata." in s
+    assert "dtbo" not in script(entry())
+
+
+def test_erase_is_validated():
+    validate(entry(erase=["dtbo"]))
+    for bad in (entry(erase="dtbo"), entry(erase=[""]), entry("heimdall-bootimg", erase=["dtbo"])):
+        with pytest.raises(ValueError):
+            validate(bad)
+
+
+def test_flash_shows_the_erased_partition(tmp_path, capsys):
+    (tmp_path / "flash.sh").write_text("#!/bin/sh\n")
+    flash(tmp_path, entry(erase=["dtbo"]), ask=lambda _: "no")
+    out = capsys.readouterr().out
+    assert "dtbo" in out and "erased" in out
+
+
+def test_refresh_keeps_erase(monkeypatch):
+    from ztconflo import refresh
+    from ztconflo.registry import Entry
+    fresh = entry(pagesize=4096)
+    monkeypatch.setattr(refresh, "eligibility", lambda dev, pm: type("V", (), {"kernel_pkg": "linux-x"}))
+    monkeypatch.setattr(refresh, "draft_entry", lambda *a: fresh)
+    pm = type("P", (), {"find": lambda s, c: None, "commit": lambda s: "abc", "kernel_version": lambda s, k: "6.18"})()
+    new = refresh.proposed(Entry(entry(erase=["dtbo"])), pm)
+    assert new["boot"]["erase"] == ["dtbo"] and new["boot"]["pagesize"] == 4096
+
+
 def test_heimdall_scripts():
     s = script(entry("heimdall-bootimg", heimdall_partition_kernel="BOOT", rootfs_target="USERDATA"))
     assert "heimdall flash --BOOT boot.img --USERDATA rootfs.img" in s

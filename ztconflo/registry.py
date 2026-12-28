@@ -64,6 +64,11 @@ def validate(data: dict, where: str = "device.toml") -> None:
         raise ValueError(f"{where}: origin = \"pmos\" needs [source.pmos]")
     if dev["origin"] == "native" and has_pmos:
         raise ValueError(f"{where}: origin = \"native\" must not have [source.pmos]")
+    erase = data["boot"].get("erase", [])
+    if not isinstance(erase, list) or not all(isinstance(p, str) and p for p in erase):
+        raise ValueError(f"{where}: [boot].erase must be a list of partition names")
+    if erase and data["boot"]["flash_method"] != "fastboot":
+        raise ValueError(f"{where}: [boot].erase is only for flash_method = \"fastboot\"")
     _validate_ial(data, where)
 
 

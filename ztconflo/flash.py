@@ -122,17 +122,27 @@ def targets(boot: dict) -> list[tuple[str, str]]:
                                   "(fastboot, heimdall-bootimg and heimdall-isorec are)")
 
 
+def erased(boot: dict) -> list[str]:
+    """Partitions emptied before anything is written, and left empty: [boot]
+    erase. The OnePlus 6's dtbo is one: its bootloader lays Android's overlays
+    over the mainline device tree, and the phone then does not boot."""
+    return list(boot.get("erase", []))
+
+
 def script(entry: dict) -> str:
     boot = entry["boot"]
     pairs = targets(boot)
     out = HEADER.format(codename=entry["device"]["codename"], name=entry["device"]["name"],
                         targets=", ".join((["BOOT (lk2nd)"] if lk2nd(entry) else []) +
+                                                  [f"{p} (erased)" for p in erased(boot)] +
                                                   [p for i, p in pairs if not (lk2nd(entry) and i == "boot.img")]))
     method = boot["flash_method"]
     if method == "fastboot":
         if lk2nd(entry):
             out += LK2ND.replace("{rootfs}", boot.get("rootfs_target", "userdata"))
             pairs = [(i, p) for i, p in pairs if i != "boot.img"]
+        for part in erased(boot):
+            out += f"fastboot erase {shlex.quote(part)}\n"
         for image, part in pairs:
             if image == "rootfs.img":
                 # The image is smaller than the partition, so a previous
@@ -159,6 +169,8 @@ def flash(out_dir: Path, entry: dict, ask=input, run=subprocess.run) -> None:
             raise Exit(Exit.BUILD_FAILED, f"no {out_dir / 'lk2nd.img'}: run `ztconflo build "
                                           f"{entry['device']['codename']}` again")
         pairs = [("lk2nd.img", "BOOT (heimdall)"), *((i, p) for i, p in pairs if i != "boot.img")]
+    for part in erased(entry["boot"]):
+        print(f"  {part:<16} erased")
     for image, part in pairs:
         print(f"  {part:<16} <- {out_dir / image}")
     for w in entry_warnings(entry):

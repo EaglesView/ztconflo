@@ -102,9 +102,11 @@ dtb = "<vendor>/<board>"
 cmdline = "<from deviceinfo>"
 append_dtb = false
 rootfs_target = "userdata"     # partition the root filesystem image is flashed to
+erase = ["dtbo"]               # optional, fastboot only: partitions emptied before flashing; set by hand, kept by refresh
 
 [userspace]
-daemons = ["rmtfs", "pd-mapper", "tqftpserv"]   # systemd units to enable
+daemons = ["rmtfs", "tqftpserv"]   # systemd units to enable
+build = ["rmtfs", "tqftpserv"]     # optional: what Arch Linux ARM lacks, built in the root (sources.py)
 
 [ztmetro]
 scale = 2.5

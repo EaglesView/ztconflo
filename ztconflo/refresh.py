@@ -12,6 +12,8 @@ def proposed(entry: Entry, pm: Pmaports) -> dict:
     dev = pm.find(entry.codename)
     verdict = eligibility(dev, pm)
     new = draft_entry(dev, verdict, pm.commit(), pm.kernel_version(verdict.kernel_pkg))
+    if "erase" in entry["boot"]:
+        new["boot"]["erase"] = entry["boot"]["erase"]     # set by a person; deviceinfo has no such field
     return {"boot": new["boot"], "source.pmos": new["source"]["pmos"]}
 
 
